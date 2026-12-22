@@ -417,7 +417,7 @@ fn kernels(input: &Path, output: &Path) -> io::Result<()> {
         ("highpass", k_highpass),
     ];
     for (name, kernel) in all {
-        let data = fs::read(input.join(format!("{name}.in")))?;
+        let data = fs::read(input.join(format!("{name}.in")))?; // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- developer tool, paths come from its own command line
         let cases = Rd(&data).u64();
         for (dir, simd) in [("scalar", false), ("simd", true)] {
             let mut rd = Rd(&data);
