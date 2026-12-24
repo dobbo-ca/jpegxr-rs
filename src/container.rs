@@ -10,8 +10,6 @@ pub(crate) struct Info {
     /// GUID bytes as stored.
     pub pixel_format: [u8; 16],
     pub image_offset: u32,
-    #[allow(dead_code)] // read for completeness; the public API decodes the primary image only
-    pub image_byte_count: u32,
     pub alpha_offset: u32,
     pub alpha_byte_count: u32,
 }
@@ -69,7 +67,6 @@ pub(crate) fn read(data: &[u8]) -> Result<Info, Error> {
                 }
                 match tag {
                     0xbcc0 => info.image_offset = value,
-                    0xbcc1 => info.image_byte_count = value,
                     0xbcc2 => info.alpha_offset = value,
                     0xbcc3 => info.alpha_byte_count = value,
                     _ => {}
