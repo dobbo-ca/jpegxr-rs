@@ -124,8 +124,9 @@ RUN mkdir -p /base /go-mem && ls /inputs | grep -v '~' | (cd /inputs && xargs cp
 # `internal` is a failure too (Go's FuzzDecode rule).
 FROM src AS parity
 # The Go trees are bind mounts from go-run, not COPY: a COPY of them after `COPY . .` would run on
-# every commit. Each Rust output tree is deleted right after its diff (the 10 GB of one run filled
-# a disk once), so the layer (and the cache export) stays empty.
+# every commit. The SIMD and the scalar pass run at the same time, from the binary the kernel check
+# built. Each Rust output tree is deleted after the diffs, so the layer (and the cache export) stays
+# empty.
 ARG ALLOW_NO_CONFORMANCE=0
 RUN --mount=type=cache,id=jpegxr-target,target=/src/target \
     --mount=type=bind,from=go-run,source=/inputs,target=/inputs \
@@ -141,15 +142,17 @@ RUN --mount=type=cache,id=jpegxr-target,target=/src/target \
          cmp /go-kernels/$f /rust-kernels/$t/$f || { echo "kernel $f, tier $t: case = (byte - 1) / 8"; bad=1; }; done; done; [ $bad = 0 ]; } \
     && echo "$(( $(cat /go-kernels/*.out | wc -c) / 8 )) kernel cases, equal for the scalar kernels and the SIMD tier" \
     && rm -rf /rust-kernels \
-    && cargo run --locked --release --example oracle -- /inputs /rust-out \
+    && cp target/release/examples/oracle /tmp/oracle \
     && echo "$(ls /inputs | wc -l) inputs, $(ls /go-out | wc -l) outputs" \
     && [ "$(ls /go-out | wc -l)" -ge 100000 ] \
     && { [ "$ALLOW_NO_CONFORMANCE" = 1 ] || [ "$(ls /inputs | grep -c '^conf-')" -ge 400 ] || { echo "conformance streams missing from the parity inputs (set ALLOW_NO_CONFORMANCE=1 to skip)"; exit 1; }; } \
-    && { diff -rq /go-out /rust-out >/tmp/diff.txt || { head -50 /tmp/diff.txt; wc -l /tmp/diff.txt; exit 1; }; } \
-    && rm -rf /rust-out \
-    && JPEGXR_SIMD=scalar cargo run --locked --release --example oracle -- /inputs /rust-out-scalar \
-    && { diff -rq /go-out /rust-out-scalar >/tmp/diff.txt || { head -50 /tmp/diff.txt; wc -l /tmp/diff.txt; exit 1; }; } \
-    && rm -rf /rust-out-scalar \
+    && { { /tmp/oracle /inputs /rust-out && diff -rq /go-out /rust-out >/tmp/diff-simd.txt; } & a=$!; \
+         { JPEGXR_SIMD=scalar /tmp/oracle /inputs /rust-out-scalar && diff -rq /go-out /rust-out-scalar >/tmp/diff-scalar.txt; } & b=$!; \
+         wait $a; ra=$?; wait $b; rb=$?; \
+         [ $ra = 0 ] || { echo "SIMD pass failed"; head -50 /tmp/diff-simd.txt; wc -l /tmp/diff-simd.txt; }; \
+         [ $rb = 0 ] || { echo "scalar pass failed"; head -50 /tmp/diff-scalar.txt; wc -l /tmp/diff-scalar.txt; }; \
+         [ $ra = 0 ] && [ $rb = 0 ]; } \
+    && rm -rf /rust-out /rust-out-scalar /tmp/oracle \
     && { ! grep -rlx internal /go-out | head -20 | grep . ; } \
     && for n in $(ls /go-mem); do \
          ORACLE_MEM=$n cargo run --locked --release --example oracle -- /base /rust-mem-$n \
@@ -159,14 +162,21 @@ RUN --mount=type=cache,id=jpegxr-target,target=/src/target \
     && { diff -rq /go-sub /rust-out-checked >/tmp/diff.txt || { head -50 /tmp/diff.txt; wc -l /tmp/diff.txt; exit 1; }; } \
     && rm -rf /rust-out-checked
 
+# Only what parity-arm64 mounts, so its builder does not fetch the rest of go-run.
+FROM scratch AS go-sub
+COPY --from=go-run /sub /sub
+COPY --from=go-run /go-sub /go-sub
+COPY --from=go-run /kernels /kernels
+COPY --from=go-run /go-kernels /go-kernels
+
 # aarch64 against Go: the oracle example run on a native arm64 runner (the NEON tiers), on the
 # subset, once per SIMD tier; the output must equal Go's.
 FROM src AS parity-arm64
 RUN --mount=type=cache,id=jpegxr-target,target=/src/target \
-    --mount=type=bind,from=go-run,source=/sub,target=/sub \
-    --mount=type=bind,from=go-run,source=/go-sub,target=/go-sub \
-    --mount=type=bind,from=go-run,source=/kernels,target=/kernels \
-    --mount=type=bind,from=go-run,source=/go-kernels,target=/go-kernels \
+    --mount=type=bind,from=go-sub,source=/sub,target=/sub \
+    --mount=type=bind,from=go-sub,source=/go-sub,target=/go-sub \
+    --mount=type=bind,from=go-sub,source=/kernels,target=/kernels \
+    --mount=type=bind,from=go-sub,source=/go-kernels,target=/go-kernels \
     cargo run --locked --release --example oracle -- -kernels /kernels /arm-kernels \
     && { bad=0; for t in scalar simd; do for f in $(ls /go-kernels); do \
          cmp /go-kernels/$f /arm-kernels/$t/$f || { echo "kernel $f, tier $t: case = (byte - 1) / 8"; bad=1; }; done; done; [ $bad = 0 ]; } \

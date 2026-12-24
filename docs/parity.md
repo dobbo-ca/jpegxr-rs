@@ -15,12 +15,11 @@ in it are additions to the snapshot, not jpegxr-go's: `internal/codec/kernel_exp
 
 1. `oracle -gen tests/data /inputs` writes the inputs.
 2. `oracle /inputs /go-out` decodes them with jpegxr-go.
-3. `cargo run --release --example oracle -- /inputs /rust-out` decodes them with this crate, once
-   with the best SIMD tier and once with `JPEGXR_SIMD=scalar`.
+3. `examples/oracle.rs` (release) decodes them with this crate into `/rust-out`, once
+   with the best SIMD tier and once with `JPEGXR_SIMD=scalar`, both at the same time.
 4. `diff -rq /go-out /rust-out` must be empty (and the same for the scalar run). A difference is a
    bug in the Rust port, never in the oracle. The job fails if Go wrote fewer than 100,000 files.
-   Each Rust output tree is deleted right after its diff: all of them together once filled the
-   a runner's disk (`No space left on device`).
+   The Rust output trees are deleted after the diffs, so the image layer stays empty.
 
 The `parity-arm64` job runs `examples/oracle.rs` on a native arm64 runner (`ubuntu-24.04-arm`) on a
 subset (every input without `~` in its name, and every 20th mutation; Go decodes the subset
