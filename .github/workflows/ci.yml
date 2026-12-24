@@ -1,6 +1,5 @@
 name: ci
 on:
-  pull_request: {}
   push: { branches: [main] }
   workflow_dispatch: {}
   workflow_call:
@@ -18,9 +17,10 @@ concurrency:
 jobs:
   # The checks run inside .github/ci/Dockerfile under BuildKit; the layers are saved to the Actions
   # cache (one scope per job).
-  # A PR (and /ci) needs only `test`; arm64, parity and parity-arm64 run on main and on
-  # workflow_dispatch.
+  # A PR (/ci, see pr.yml) needs only `test`; arm64, parity and parity-arm64 run on main and on
+  # workflow_dispatch. A push to main does not run `test` again (ci-cache.yml warms its cache).
   test:
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -38,13 +38,12 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=jpegxr-rs-test
-          # Only main and dispatch runs export: a PR's cache is scoped to its ref, so no other PR
-          # could read it, and the export takes about two minutes. /ci never writes the cache.
-          cache-to: ${{ !inputs.ref && github.event_name != 'pull_request' && 'type=gha,mode=max,scope=jpegxr-rs-test' || '' }}
+          # Only dispatch runs export here (main exports from ci-cache.yml). /ci never writes the cache.
+          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=jpegxr-rs-test' || '' }}
 
   # Native arm64 runner (NEON tiers).
   arm64:
-    if: ${{ !inputs.ref && github.event_name != 'pull_request' }}
+    if: ${{ !inputs.ref }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -62,7 +61,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=jpegxr-rs-arm64
 
   parity:
-    if: ${{ !inputs.ref && github.event_name != 'pull_request' }}
+    if: ${{ !inputs.ref }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -83,7 +82,7 @@ jobs:
   # The oracle example run on a native arm64 runner, on a subset of the parity inputs and diffed
   # with Go.
   parity-arm64:
-    if: ${{ !inputs.ref && github.event_name != 'pull_request' }}
+    if: ${{ !inputs.ref }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:

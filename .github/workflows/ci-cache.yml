@@ -1,0 +1,35 @@
+# Default branch: saves the dependency layers that /ci restores for `test`; no checks run here.
+# GitHub removes a cache that nothing reads for 7 days: then run this by hand.
+name: ci-cache
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - tests/fuzz/Cargo.toml
+      - tests/fuzz/Cargo.lock
+      - .github/ci/Dockerfile
+      - .github/actions/**
+      - .github/workflows/ci-cache.yml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  warm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { lfs: false, persist-credentials: false }
+      - uses: ./.github/actions/buildx
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: .github/ci/Dockerfile
+          target: warm
+          push: false
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=jpegxr-rs-test
+          cache-to: type=gha,mode=max,scope=jpegxr-rs-test
