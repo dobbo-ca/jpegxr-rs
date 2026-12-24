@@ -1,6 +1,5 @@
 name: ci
 on:
-  push: { branches: [main] }
   workflow_dispatch: {}
   workflow_call:
     inputs:
@@ -17,10 +16,9 @@ concurrency:
 jobs:
   # The checks run inside .github/ci/Dockerfile under BuildKit; the layers are saved to the Actions
   # cache (one scope per job).
-  # A PR (/ci, see pr.yml) needs only `test`; arm64, parity and parity-arm64 run on main and on
-  # workflow_dispatch. A push to main does not run `test` again (ci-cache.yml warms its cache).
+  # Every job runs on /ci (pr.yml) and on workflow_dispatch. A push to main only warms the cache
+  # (ci-cache.yml).
   test:
-    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -43,12 +41,11 @@ jobs:
 
   # Native arm64 runner (NEON tiers).
   arm64:
-    if: ${{ !inputs.ref }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
       - uses: ./.github/actions/buildx
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -58,15 +55,14 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=jpegxr-rs-arm64
-          cache-to: type=gha,mode=max,scope=jpegxr-rs-arm64
+          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=jpegxr-rs-arm64' || '' }}
 
   parity:
-    if: ${{ !inputs.ref }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
       - run: df -h /
       - uses: ./.github/actions/buildx
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -76,18 +72,20 @@ jobs:
           target: parity
           push: false
           outputs: type=cacheonly
-          cache-from: type=gha,scope=jpegxr-rs-parity
-          cache-to: type=gha,mode=max,scope=jpegxr-rs-parity
+          # ci-cache.yml saves the toolchain stage in the test scope.
+          cache-from: |
+            type=gha,scope=jpegxr-rs-parity
+            type=gha,scope=jpegxr-rs-test
+          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=jpegxr-rs-parity' || '' }}
 
   # The oracle example run on a native arm64 runner, on a subset of the parity inputs and diffed
   # with Go.
   parity-arm64:
-    if: ${{ !inputs.ref }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
       - run: df -h /
       - uses: ./.github/actions/buildx
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -97,5 +95,8 @@ jobs:
           target: parity-arm64
           push: false
           outputs: type=cacheonly
-          cache-from: type=gha,scope=jpegxr-rs-parity-arm64
-          cache-to: type=gha,mode=max,scope=jpegxr-rs-parity-arm64
+          # ci-cache.yml saves the toolchain stage in the arm64 scope.
+          cache-from: |
+            type=gha,scope=jpegxr-rs-parity-arm64
+            type=gha,scope=jpegxr-rs-arm64
+          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=jpegxr-rs-parity-arm64' || '' }}
