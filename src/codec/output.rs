@@ -224,6 +224,43 @@ pub(super) fn out_gray16_scalar(
     }
 }
 
+/// Writes `n` MBs of one row from `s`, 6 bytes a pixel at `d`.
+fn out_rgb48(
+    out: &mut [u8],
+    d: usize,
+    yuv: (&[i32], &[i32], &[i32]),
+    s: usize,
+    n: usize,
+    bias: i32,
+    shift: u32,
+    n_len: u32,
+) {
+    simd::out_rgb48(simd::tier(), out, d, yuv, s, n, bias, shift, n_len);
+}
+
+/// The scalar reference of `out_rgb48`.
+pub(super) fn out_rgb48_scalar(
+    out: &mut [u8],
+    d: usize,
+    (y, u, v): (&[i32], &[i32], &[i32]),
+    s: usize,
+    n: usize,
+    bias: i32,
+    shift: u32,
+    n_len: u32,
+) {
+    for m in 0..n {
+        for c in 0..16 {
+            let idx = s + 256 * m + GRP_OFF[c];
+            let (r, g, b) = icc(y[idx].wrapping_add(bias), u[idx], v[idx]);
+            let o = d + 96 * m + 6 * c;
+            put16(out, o, clip_u16(shl32(shr32(r, shift), n_len)));
+            put16(out, o + 2, clip_u16(shl32(shr32(g, shift), n_len)));
+            put16(out, o + 4, clip_u16(shl32(shr32(b, shift), n_len)));
+        }
+    }
+}
+
 /// Writes `n` MBs of one row from `s`, 1 byte a pixel at `d`.
 fn out_gray8(out: &mut [u8], d: usize, y: &[i32], s: usize, n: usize, bias: i32, shift: u32) {
     simd::out_gray8(simd::tier(), out, d, y, s, n, bias, shift);
@@ -687,19 +724,37 @@ impl StrCodec {
                     CF_RGB => {
                         for row in i_first_row..c_height {
                             let i_y = off_y[row];
-                            for col in i_first_column..c_width {
-                                let idx = px(row, col);
-                                let (r, g, b) =
-                                    icc(p_y[idx].wrapping_add(i_bias), p_u[idx], p_v[idx]);
-                                let (r, g, b) = (
-                                    shl32(shr32(r, i_shift), n_len),
-                                    shl32(shr32(g, i_shift), n_len),
-                                    shl32(shr32(b, i_shift), n_len),
+                            let (mut c0, mut n) = (c_width, 0);
+                            if self.wmii.c_bits_per_unit == 48 {
+                                (c0, n) = full_mbs(i_first_column, c_width);
+                            }
+                            if n > 0 {
+                                out_rgb48(
+                                    out,
+                                    2 * (off_x[c0] + i_y),
+                                    (p_y, p_u, p_v),
+                                    ((c0 >> 4) << 8) + usize::from(IDX_CC[row][0]),
+                                    n,
+                                    i_bias,
+                                    i_shift,
+                                    n_len,
                                 );
-                                let d = 2 * (off_x[col] + i_y);
-                                put16(out, d, clip_u16(r));
-                                put16(out, d + 2, clip_u16(g));
-                                put16(out, d + 4, clip_u16(b));
+                            }
+                            for (c_start, c_end) in [(i_first_column, c0), (c0 + 16 * n, c_width)] {
+                                for col in c_start..c_end {
+                                    let idx = px(row, col);
+                                    let (r, g, b) =
+                                        icc(p_y[idx].wrapping_add(i_bias), p_u[idx], p_v[idx]);
+                                    let (r, g, b) = (
+                                        shl32(shr32(r, i_shift), n_len),
+                                        shl32(shr32(g, i_shift), n_len),
+                                        shl32(shr32(b, i_shift), n_len),
+                                    );
+                                    let d = 2 * (off_x[col] + i_y);
+                                    put16(out, d, clip_u16(r));
+                                    put16(out, d + 2, clip_u16(g));
+                                    put16(out, d + 4, clip_u16(b));
+                                }
                             }
                         }
                     }
