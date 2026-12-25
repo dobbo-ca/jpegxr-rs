@@ -48,6 +48,10 @@ RUN mkdir -p /corpus/conformance/software/JXR_ConformanceSuite; \
       exit 1; \
     fi
 
+# Cache warm-up (ci-cache.yml): the dependency and download layers of `ci`, no checks.
+FROM toolchain AS warm
+COPY --from=conformance /corpus corpus
+
 # The checks run in the build, so a red check fails the build; a rerun of the same source is a
 # BuildKit cache hit. The target dir is a cache mount, so it persists across builds.
 FROM src AS ci
