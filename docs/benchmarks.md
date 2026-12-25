@@ -7,7 +7,7 @@ Rust at the default `max_threads`, and both on one thread (`GOMAXPROCS=1`, `BENC
 The same two tables follow for the x86-64-v4 builds: Go built with `GOAMD64=v4`, Rust with
 `-C target-cpu=x86-64-v4` and the false-deps features ([performance.md](performance.md)). The script
 prints them when `oracle-v4` and `bench-v4` are on `PATH` and the CPU has AVX-512 (`avx512bw` in
-`/proc/cpuinfo`; hosted x86_64 runners may not); `BENCH_NO_V4=1` skips them.
+`/proc/cpuinfo`; hosted x86_64 runners may not).
 
 `bench.yml` runs on a GitHub-hosted `ubuntu-24.04` runner. Timings there are noisy and are not
 comparable with numbers from other hardware.

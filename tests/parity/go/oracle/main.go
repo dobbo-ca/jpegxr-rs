@@ -3,7 +3,7 @@
 //	oracle <inputs> <outputs>      decode every input, write <input>.<op>.out or .err (and .partial.out)
 //	oracle -gen <testdata> <dir>   write the inputs: the tests/data streams and their mutations
 //	oracle -bench <n> <dir>        decode each stream n times, print name, output bytes, ns per decode
-//	oracle -ppm <inputs> <outputs> decode every input, write <stem>.ppm or .pgm//
+//
 // The Rust side is examples/oracle.rs; both must write the same files.
 package main
 
@@ -57,12 +57,10 @@ func main() {
 	case len(a) == 3 && a[0] == "-bench":
 		n, _ := strconv.Atoi(a[1])
 		err = bench(max(n, 1), a[2])
-	case len(a) == 3 && a[0] == "-ppm":
-		err = ppm(a[1], a[2])
 	case len(a) == 2:
 		err = run(a[0], a[1])
 	default:
-		err = errors.New("usage: oracle <inputs> <outputs> | oracle -gen <testdata> <dir> [<conformance dir>] | oracle -bench <n> <dir> | oracle -ppm <inputs> <outputs>")
+		err = errors.New("usage: oracle <inputs> <outputs> | oracle -gen <testdata> <dir> [<conformance dir>] | oracle -bench <n> <dir>")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -337,56 +335,6 @@ func run(in, out string) error {
 			return err
 		}
 		process(outDir{out, e.Name(), strings.Contains(e.Name(), "~")}, data)
-	}
-	return nil
-}
-
-// ppm decodes every stream of in into a fresh dst in the libCZI layout and writes <stem>.ppm (Bgr24,
-// Bgr48) or <stem>.pgm (Gray8, Gray16); a stream that does not decode writes nothing. A 16-bit
-// sample is two bytes of the row, as decoded, so Gray16 is a P5 of 2*w pixels and Bgr48 a P6 of 2*w
-// pixels (6 bytes a pixel is 2 PPM pixels): the exact byte compare covers them.
-func ppm(in, out string) error {
-	files, err := filepath.Glob(filepath.Join(in, "*.jxr"))
-	if err != nil {
-		return err
-	}
-	sort.Strings(files)
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		return err
-	}
-	var d jpegxr.Decoder
-	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			return err
-		}
-		if d.Reset(data) != nil {
-			continue
-		}
-		w, h, fm := d.Config()
-		stride := rowBytes(w, fm)
-		dst := make([]byte, stride*h)
-		if d.DecodeInto(context.Background(), dst, stride) != nil {
-			continue
-		}
-		magic, ext := "P5", ".pgm"
-		if fm == jpegxr.Bgr24 || fm == jpegxr.Bgr48 {
-			magic, ext = "P6", ".ppm"
-		}
-		if fm == jpegxr.Bgr24 {
-			for i := 0; i+2 < len(dst); i += 3 {
-				dst[i], dst[i+2] = dst[i+2], dst[i]
-			}
-		}
-		pw := w
-		if fm == jpegxr.Gray16 || fm == jpegxr.Bgr48 {
-			pw = 2 * w
-		}
-		b := append([]byte(fmt.Sprintf("%s\n%d %d\n255\n", magic, pw, h)), dst...)
-		name := strings.TrimSuffix(filepath.Base(f), ".jxr") + ext
-		if err := os.WriteFile(filepath.Join(out, name), b, 0o644); err != nil {
-			return err
-		}
 	}
 	return nil
 }
