@@ -102,14 +102,23 @@ RUN --mount=type=cache,id=jpegxr-go-build,target=/root/.cache/go-build cd tests/
 # The same oracle built for x86-64-v4 (the bench's v4 column); the parity stages use /out/oracle.
 RUN --mount=type=cache,id=jpegxr-go-build-v4,target=/root/.cache/go-build cd tests/parity/go/oracle && GOAMD64=v4 go build -o /out/oracle-v4 .
 
-FROM go-oracle AS go-run
+# The Go side, split so that BuildKit runs the three slow parts side by side and each job builds only
+# what it mounts: go-run (every input, for `parity`), go-kernelgen (the kernel cases) and go-limits
+# (the subset and the small memory limits, for `parity-limits` and `parity-arm64`).
+FROM go-oracle AS go-inputs
 COPY tests/data tests/data
 COPY --from=conformance /corpus/conformance/software/JXR_ConformanceSuite /conformance
 # Inputs: the tests/data streams and their mutations, and the conformance streams (see docs/parity.md).
 RUN /out/oracle -gen tests/data /inputs /conformance && ls /inputs | wc -l && du -sh /inputs
+
+FROM go-inputs AS go-run
 RUN /out/oracle /inputs /go-out && ls /go-out | wc -l && du -sh /go-out
+
+FROM go-oracle AS go-kernelgen
 # The inputs of the six random-input kernel tests and the generic Go kernels' digests.
 RUN /out/kernelgen /kernels /go-kernels && du -sh /kernels /go-kernels
+
+FROM go-inputs AS go-limits
 # The subset the aarch64 oracle runs (stage parity-arm64): every input that is not a mutation (`~`
 # in its name) or a conformance stream, and every 20th mutation. Go decodes it again, so the two
 # trees have the same names.
@@ -122,12 +131,16 @@ RUN mkdir -p /base /go-mem && ls /inputs | grep -v '~' | (cd /inputs && xargs cp
     && for n in 65536 80000 96000 112000 128000 160000 192000 256000 384000 512000 768000 1048576; do \
          ORACLE_MEM=$n /out/oracle /base /go-mem/$n || exit 1; done
 
-# The dev profile step runs the aarch64 subset: its overflow checks are on (what a consumer's debug build
-# has: Cargo ignores this crate's [profile] tables for a dependent). A wrap-around the code does not
-# spell out panics, and the oracle would print `internal` where Go prints pixels. Go printing
-# `internal` is a failure too (Go's FuzzDecode rule).
+# Cache warm-up of the parity scope (ci-cache.yml): the Go stages of `parity` and `parity-limits`. The
+# copied binary is not used; the COPY is what makes BuildKit build the stage.
+FROM scratch AS warm-parity
+COPY --from=go-run /out/oracle /go-run
+COPY --from=go-kernelgen /out/oracle /go-kernelgen
+COPY --from=go-limits /out/oracle /go-limits
+
+# Go printing `internal` is a failure too (Go's FuzzDecode rule).
 FROM src AS parity
-# The Go trees are bind mounts from go-run, not COPY: a COPY of them after `COPY . .` would run on
+# The Go trees are bind mounts from the go stages, not COPY: a COPY of them after `COPY . .` would run on
 # every commit. The SIMD and the scalar pass run at the same time, from the binary the kernel check
 # built. Each Rust output tree is deleted after the diffs, so the layer (and the cache export) stays
 # empty.
@@ -135,12 +148,8 @@ ARG ALLOW_NO_CONFORMANCE=0
 RUN --mount=type=cache,id=jpegxr-target,target=/src/target \
     --mount=type=bind,from=go-run,source=/inputs,target=/inputs \
     --mount=type=bind,from=go-run,source=/go-out,target=/go-out \
-    --mount=type=bind,from=go-run,source=/base,target=/base \
-    --mount=type=bind,from=go-run,source=/sub,target=/sub \
-    --mount=type=bind,from=go-run,source=/go-sub,target=/go-sub \
-    --mount=type=bind,from=go-run,source=/go-mem,target=/go-mem \
-    --mount=type=bind,from=go-run,source=/kernels,target=/kernels \
-    --mount=type=bind,from=go-run,source=/go-kernels,target=/go-kernels \
+    --mount=type=bind,from=go-kernelgen,source=/kernels,target=/kernels \
+    --mount=type=bind,from=go-kernelgen,source=/go-kernels,target=/go-kernels \
     cargo run --locked --release --example oracle -- -kernels /kernels /rust-kernels \
     && { bad=0; for t in scalar simd; do for f in $(ls /go-kernels); do \
          cmp /go-kernels/$f /rust-kernels/$t/$f || { echo "kernel $f, tier $t: case = (byte - 1) / 8"; bad=1; }; done; done; [ $bad = 0 ]; } \
@@ -157,8 +166,19 @@ RUN --mount=type=cache,id=jpegxr-target,target=/src/target \
          [ $rb = 0 ] || { echo "scalar pass failed"; head -50 /tmp/diff-scalar.txt; wc -l /tmp/diff-scalar.txt; }; \
          [ $ra = 0 ] && [ $rb = 0 ]; } \
     && rm -rf /rust-out /rust-out-scalar /tmp/oracle \
-    && { ! grep -rlx internal /go-out | head -20 | grep . ; } \
-    && for n in $(ls /go-mem); do \
+    && { ! grep -rlx internal /go-out | head -20 | grep . ; }
+
+# The ORACLE_MEM comparisons and the dev profile run, a job of their own. The dev profile step runs the
+# aarch64 subset: its overflow checks are on (what a consumer's debug build has: Cargo ignores this
+# crate's [profile] tables for a dependent). A wrap-around the code does not spell out panics, and the
+# oracle would print `internal` where Go prints pixels.
+FROM src AS parity-limits
+RUN --mount=type=cache,id=jpegxr-target,target=/src/target \
+    --mount=type=bind,from=go-limits,source=/base,target=/base \
+    --mount=type=bind,from=go-limits,source=/sub,target=/sub \
+    --mount=type=bind,from=go-limits,source=/go-sub,target=/go-sub \
+    --mount=type=bind,from=go-limits,source=/go-mem,target=/go-mem \
+    for n in $(ls /go-mem); do \
          ORACLE_MEM=$n cargo run --locked --release --example oracle -- /base /rust-mem-$n \
          && { diff -rq /go-mem/$n /rust-mem-$n >/tmp/diff.txt || { echo "ORACLE_MEM=$n"; head -50 /tmp/diff.txt; wc -l /tmp/diff.txt; exit 1; }; } \
          && rm -rf /rust-mem-$n || exit 1; done \
@@ -166,12 +186,12 @@ RUN --mount=type=cache,id=jpegxr-target,target=/src/target \
     && { diff -rq /go-sub /rust-out-checked >/tmp/diff.txt || { head -50 /tmp/diff.txt; wc -l /tmp/diff.txt; exit 1; }; } \
     && rm -rf /rust-out-checked
 
-# Only what parity-arm64 mounts, so its builder does not fetch the rest of go-run.
+# Only what parity-arm64 mounts, so its builder does not fetch the rest of the go stages.
 FROM scratch AS go-sub
-COPY --from=go-run /sub /sub
-COPY --from=go-run /go-sub /go-sub
-COPY --from=go-run /kernels /kernels
-COPY --from=go-run /go-kernels /go-kernels
+COPY --from=go-limits /sub /sub
+COPY --from=go-limits /go-sub /go-sub
+COPY --from=go-kernelgen /kernels /kernels
+COPY --from=go-kernelgen /go-kernels /go-kernels
 
 # aarch64 against Go: the oracle example run on a native arm64 runner (the NEON tiers), on the
 # subset, once per SIMD tier; the output must equal Go's.
