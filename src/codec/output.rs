@@ -226,6 +226,19 @@ pub(super) fn out_gray16_scalar(
 
 /// Writes `n` MBs of one row from `s`, 1 byte a pixel at `d`.
 fn out_gray8(out: &mut [u8], d: usize, y: &[i32], s: usize, n: usize, bias: i32, shift: u32) {
+    simd::out_gray8(simd::tier(), out, d, y, s, n, bias, shift);
+}
+
+/// The scalar reference of `out_gray8`.
+pub(super) fn out_gray8_scalar(
+    out: &mut [u8],
+    d: usize,
+    y: &[i32],
+    s: usize,
+    n: usize,
+    bias: i32,
+    shift: u32,
+) {
     for m in 0..n {
         for c in 0..16 {
             out[d + 16 * m + c] =

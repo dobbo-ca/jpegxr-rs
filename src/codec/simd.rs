@@ -1,5 +1,5 @@
-//! SIMD tiers of the four data-parallel kernels the Go library wrote in assembly: the 4x4 IDCT
-//! stage 1, the stage 1 post filter, and the BGR8 and Gray16 output loops. Each kernel is written
+//! SIMD tiers of the data-parallel kernels: the four the Go library wrote in assembly (the 4x4 IDCT
+//! stage 1, the stage 1 post filter, the BGR8 and Gray16 output loops) and the Gray8 one. Each is written
 //! once on fixed-width lanes (`V`) and compiled twice, under `#[target_feature(enable = "avx2")]`
 //! on x86_64 and `neon` on aarch64, so LLVM emits that tier's vector instructions. The scalar
 //! code in `transform.rs` and `output.rs` is the reference; every lane op wraps like it does, so
@@ -8,7 +8,7 @@
 //!
 //! `JPEGXR_SIMD=scalar` forces the scalar tier.
 
-use super::output::{GRP_OFF, out_bgr8_scalar, out_gray16_scalar};
+use super::output::{GRP_OFF, out_bgr8_scalar, out_gray8_scalar, out_gray16_scalar};
 use super::segdec::{decode_block_adaptive, decode_block_highpass};
 use super::transform::{
     P, str_idct4x4_stage1_pairs_scalar, str_post4x4_stage1_split_alternate_scalar,
@@ -325,6 +325,17 @@ fn out_gray16_lanes(
     }
 }
 
+#[inline(always)]
+fn out_gray8_lanes(out: &mut [u8], d: usize, y: &[i32], s: usize, n: usize, bias: i32, shift: u32) {
+    for m in 0..n {
+        let p = gather(y, s + 256 * m).add_k(bias).sar(shift).clamp(0, 255);
+        let dst = &mut out[d + 16 * m..d + 16 * m + 16];
+        for c in 0..16 {
+            dst[c] = p.0[c] as u8;
+        }
+    }
+}
+
 #[cfg(target_arch = "x86_64")]
 mod avx2 {
     // Safe `#[target_feature]` fns (Rust 1.87): the bodies are safe code, and calling one needs
@@ -364,6 +375,18 @@ mod avx2 {
         n_len: u32,
     ) {
         super::out_gray16_lanes(out, d, y, s, n, bias, shift, n_len)
+    }
+    #[target_feature(enable = "avx2")]
+    pub(super) fn gray8(
+        out: &mut [u8],
+        d: usize,
+        y: &[i32],
+        s: usize,
+        n: usize,
+        bias: i32,
+        shift: u32,
+    ) {
+        super::out_gray8_lanes(out, d, y, s, n, bias, shift)
     }
 }
 
@@ -406,6 +429,18 @@ mod neon {
         n_len: u32,
     ) {
         super::out_gray16_lanes(out, d, y, s, n, bias, shift, n_len)
+    }
+    #[target_feature(enable = "neon")]
+    pub(super) fn gray8(
+        out: &mut [u8],
+        d: usize,
+        y: &[i32],
+        s: usize,
+        n: usize,
+        bias: i32,
+        shift: u32,
+    ) {
+        super::out_gray8_lanes(out, d, y, s, n, bias, shift)
     }
 }
 
@@ -513,6 +548,33 @@ pub(crate) fn out_gray16(
             unsafe { neon::gray16(out, d, y, s, n, bias, shift, n_len) }
         }
         _ => out_gray16_scalar(out, d, y, s, n, bias, shift, n_len),
+    }
+}
+
+pub(crate) fn out_gray8(
+    t: Tier,
+    out: &mut [u8],
+    d: usize,
+    y: &[i32],
+    s: usize,
+    n: usize,
+    bias: i32,
+    shift: u32,
+) {
+    match t {
+        #[cfg(target_arch = "x86_64")]
+        Tier::Avx2 if shift < 32 => {
+            // SAFETY: `t` is `Tier::Avx2`, which only `detect` returns, after
+            // `is_x86_feature_detected!("avx2")`: the target feature is present.
+            unsafe { avx2::gray8(out, d, y, s, n, bias, shift) }
+        }
+        #[cfg(target_arch = "aarch64")]
+        Tier::Neon if shift < 32 => {
+            // SAFETY: `t` is `Tier::Neon`, which only `detect` returns, after
+            // `is_aarch64_feature_detected!("neon")`: the target feature is present.
+            unsafe { neon::gray8(out, d, y, s, n, bias, shift) }
+        }
+        _ => out_gray8_scalar(out, d, y, s, n, bias, shift),
     }
 }
 
@@ -859,6 +921,29 @@ mod tests {
                         out_gray16(Tier::Scalar, &mut x, d, &y, s, n, bias, shift, n_len);
                         out_gray16(t, &mut z, d, &y, s, n, bias, shift, n_len);
                         assert_eq!(x, z, "n={n} s={s} shift={shift} n_len={n_len} kind={kind}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn out_gray8_matches_scalar() {
+        let t = simd_tier();
+        let mut rng = Rng(0x5851f42d4c957f2d);
+        for n in [0usize, 1, 2, 3] {
+            for s in [0usize, 1, 5, 64] {
+                for shift in [0u32, 3, 19, 31, 32, 40] {
+                    for kind in 0..KINDS {
+                        let len = s + 256 * n + 8;
+                        let y = rng.kind_fill(len, kind);
+                        let d = (rng.next() % 5) as usize;
+                        let bias = rng.val(if kind < 3 { 8 + 8 * kind as u32 } else { 32 });
+                        let o = vec![0xa5u8; d + 16 * n + 3];
+                        let (mut x, mut z) = (o.clone(), o);
+                        out_gray8(Tier::Scalar, &mut x, d, &y, s, n, bias, shift);
+                        out_gray8(t, &mut z, d, &y, s, n, bias, shift);
+                        assert_eq!(x, z, "gray8 n={n} s={s} shift={shift} kind={kind}");
                     }
                 }
             }
