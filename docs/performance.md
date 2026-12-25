@@ -63,14 +63,13 @@ reuses one `Decoder`.
 ## PGO and BOLT
 
 Profile-guided optimisation and BOLT apply to the final binary, so the consumer does them (the
-worker that links this crate); the library does not change. `pgo.yml` (dispatch only, no secrets)
-measures how much they gain on the bench example: it builds the example with `cargo-pgo`, trains it
-on the bench's own streams (`tests/data/synth` and the conformance subset of `bench.sh`, on one
-thread and on the default threads; the BOLT profile on one thread only), then times the default, the
-PGO and the PGO plus BOLT binaries with `tests/parity/bench.sh` and prints the tables in the job
-summary. BOLT is optional there: if the package is not available the job reports PGO only.
+worker that links this crate); the library does not change.
 
-Rust ms per MB of output (lower is better), an earlier `pgo.yml` run on a
+A past measurement on the bench example, built with `cargo-pgo` and trained on the bench's own streams
+(`tests/data/synth` and the conformance subset of `bench.sh`, on one thread and on the default
+threads; the BOLT profile on one thread only).
+
+Rust ms per MB of output (lower is better), on a
 Ryzen 7 9800X3D (the numbers are not comparable with a hosted runner's); the change is against the default build:
 
 | input class | default (1 thread) | PGO | PGO + BOLT | default (default threads) | PGO | PGO + BOLT |

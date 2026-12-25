@@ -1,9 +1,9 @@
 #!/bin/sh
 # Decode time of the tests/data streams (64x64) and of larger conformance streams, Go and Rust on the
 # same inputs, as a markdown table: tests/parity/bench.sh [N]. Needs the Go oracle ($ORACLE, default
-# `oracle`) and the Rust bench ($BENCH, default `bench`) on PATH; run from the repo root. When
+# `oracle`) and the Rust bench (`bench`) on PATH; run from the repo root. When
 # `oracle-v4` (Go built with GOAMD64=v4) and `bench-v4` (Rust built with -C target-cpu=x86-64-v4 and
-# the false-deps features, docs/performance.md) are on PATH too, and BENCH_NO_V4 is not 1, the two
+# the false-deps features, docs/performance.md) are on PATH too, the two
 # tables are printed again for the v4 builds. The conformance streams are in /conformance (the bench
 # image) and run N/50 times each; a stream that decodes on one side only fails the script, and so
 # does an empty conformance corpus unless JPEGXR_BENCH_ALLOW_EMPTY_CONFORMANCE=1.
@@ -11,7 +11,7 @@ set -eu
 export LC_ALL=C
 n=${1:-1000}
 go=${ORACLE:-oracle}
-rs=${BENCH:-bench}
+rs=bench
 grep -m1 'model name' /proc/cpuinfo >&2 || true
 grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx2|bmi2|avx512(f|bw|vl))$' | tr '\n' ' ' >&2 || true
 echo >&2
@@ -87,9 +87,9 @@ tables() {
   table "$1one" "GOMAXPROCS=1" "BENCH_THREADS=1"
 }
 tables "" "####"
-if [ "${BENCH_NO_V4:-}" != 1 ] && ! grep -qw avx512bw /proc/cpuinfo; then
+if ! grep -qw avx512bw /proc/cpuinfo; then
   echo "no AVX-512 on this machine: the x86-64-v4 tables are skipped" >&2
-elif [ "${BENCH_NO_V4:-}" != 1 ] && command -v oracle-v4 >/dev/null 2>&1 && command -v bench-v4 >/dev/null 2>&1; then
+elif command -v oracle-v4 >/dev/null 2>&1 && command -v bench-v4 >/dev/null 2>&1; then
   go=oracle-v4
   rs=bench-v4
   echo
