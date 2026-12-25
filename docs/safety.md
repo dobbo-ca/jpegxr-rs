@@ -1,9 +1,9 @@
 # Safety and SIMD
 
-Five kernels have an AVX2 (x86_64) and a NEON (aarch64) tier beside the scalar reference: the 4x4
+Six kernels have an AVX2 (x86_64) and a NEON (aarch64) tier beside the scalar reference: the 4x4
 IDCT stage 1 (eight blocks a pass, as Go's AVX2 kernel), the stage 1 post filter (four lanes), and
-the BGR8, Gray8 and Gray16 output loops (sixteen pixels a macroblock; Go has no assembly for
-Gray8). Each is written once on fixed
+the BGR8, Gray8, Gray16 and Bgr48 output loops (sixteen pixels a macroblock; Go has no assembly
+for Gray8 or Bgr48). Each is written once on fixed
 width i32 lanes (`src/codec/simd.rs`) and compiled under `#[target_feature(enable = "avx2")]` or
 `neon`, so the vector instructions come from LLVM rather than from intrinsics or assembly; every
 lane operation wraps as the scalar code does, so the tiers are bit-exact. The tier is detected
