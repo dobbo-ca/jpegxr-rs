@@ -69,14 +69,15 @@ jobs:
         with:
           context: .
           file: .github/ci/Dockerfile
-          target: parity
+          target: parity-core
           push: false
           outputs: type=cacheonly
           # ci-cache.yml saves the toolchain stage in the test scope.
           cache-from: |
             type=gha,scope=jpegxr-rs-parity
             type=gha,scope=jpegxr-rs-test
-          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=jpegxr-rs-parity' || '' }}
+          # No cache-to: this target lacks the go-limits stage, so an export from here would drop it from
+          # the scope. ci-cache.yml saves it.
 
   # The rest of the Go parity: the small memory limits and the dev profile run.
   parity-limits:

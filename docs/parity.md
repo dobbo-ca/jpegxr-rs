@@ -11,7 +11,7 @@ classes and the Go tests each part covers are in [parity.md](parity.md).
 in it are additions to the snapshot, not jpegxr-go's: `internal/codec/kernel_export.go` and
 `cmd/kernelgen/` (see Kernels below). `tests/parity/go/oracle/` is a Go program with its own `go.mod` that
 `replace`s the module with `../upstream`. The CI job `parity` (`.github/ci/Dockerfile`, stages
-`go-oracle`, `go-run`, `parity`) first runs the kernel check (below), then:
+`go-oracle`, `go-inputs`, `go-run`, `go-kernelgen`, `parity-core`) first runs the kernel check (below), then:
 
 1. `oracle -gen tests/data /inputs` writes the inputs.
 2. `oracle /inputs /go-out` decodes them with jpegxr-go.
@@ -20,6 +20,10 @@ in it are additions to the snapshot, not jpegxr-go's: `internal/codec/kernel_exp
 4. `diff -rq /go-out /rust-out` must be empty (and the same for the scalar run). A difference is a
    bug in the Rust port, never in the oracle. The job fails if Go wrote fewer than 100,000 files.
    The Rust output trees are deleted after the diffs, so the image layer stays empty.
+
+The `parity-limits` job (stages `go-limits`, `parity-limits`) runs the unmutated inputs under the
+`ORACLE_MEM` limits and the dev-profile run on the aarch64 subset (both below). The Docker target
+`parity` builds `parity-core` and `parity-limits` together.
 
 The `parity-arm64` job runs `examples/oracle.rs` on a native arm64 runner (`ubuntu-24.04-arm`) on a
 subset (every input without `~` in its name, and every 20th mutation; Go decodes the subset

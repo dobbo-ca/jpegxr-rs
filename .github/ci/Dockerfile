@@ -103,7 +103,7 @@ RUN --mount=type=cache,id=jpegxr-go-build,target=/root/.cache/go-build cd tests/
 RUN --mount=type=cache,id=jpegxr-go-build-v4,target=/root/.cache/go-build cd tests/parity/go/oracle && GOAMD64=v4 go build -o /out/oracle-v4 .
 
 # The Go side, split so that BuildKit runs the three slow parts side by side and each job builds only
-# what it mounts: go-run (every input, for `parity`), go-kernelgen (the kernel cases) and go-limits
+# what it mounts: go-run (every input, for `parity-core`), go-kernelgen (the kernel cases) and go-limits
 # (the subset and the small memory limits, for `parity-limits` and `parity-arm64`).
 FROM go-oracle AS go-inputs
 COPY tests/data tests/data
@@ -131,7 +131,7 @@ RUN mkdir -p /base /go-mem && ls /inputs | grep -v '~' | (cd /inputs && xargs cp
     && for n in 65536 80000 96000 112000 128000 160000 192000 256000 384000 512000 768000 1048576; do \
          ORACLE_MEM=$n /out/oracle /base /go-mem/$n || exit 1; done
 
-# Cache warm-up of the parity scope (ci-cache.yml): the Go stages of `parity` and `parity-limits`. The
+# Cache warm-up of the parity scope (ci-cache.yml): the Go stages of `parity-core` and `parity-limits`. The
 # copied binary is not used; the COPY is what makes BuildKit build the stage.
 FROM scratch AS warm-parity
 COPY --from=go-run /out/oracle /go-run
@@ -139,7 +139,7 @@ COPY --from=go-kernelgen /out/oracle /go-kernelgen
 COPY --from=go-limits /out/oracle /go-limits
 
 # Go printing `internal` is a failure too (Go's FuzzDecode rule).
-FROM src AS parity
+FROM src AS parity-core
 # The Go trees are bind mounts from the go stages, not COPY: a COPY of them after `COPY . .` would run on
 # every commit. The SIMD and the scalar pass run at the same time, from the binary the kernel check
 # built. Each Rust output tree is deleted after the diffs, so the layer (and the cache export) stays
@@ -185,6 +185,13 @@ RUN --mount=type=cache,id=jpegxr-target,target=/src/target \
     && ORACLE_THREADS=1 cargo run --locked --example oracle -- /sub /rust-out-checked \
     && { diff -rq /go-sub /rust-out-checked >/tmp/diff.txt || { head -50 /tmp/diff.txt; wc -l /tmp/diff.txt; exit 1; }; } \
     && rm -rf /rust-out-checked
+
+# Both halves of the x86_64 parity. ci.yml builds them as two jobs; this target is for a local build,
+# and for a /ci run that still takes the single `parity` job from main's ci.yml. The copied file is
+# not used; the COPY is what makes BuildKit build the stage.
+FROM scratch AS parity
+COPY --from=parity-core /src/Cargo.toml /core
+COPY --from=parity-limits /src/Cargo.toml /limits
 
 # Only what parity-arm64 mounts, so its builder does not fetch the rest of the go stages.
 FROM scratch AS go-sub
