@@ -2,7 +2,7 @@
 name = "jpegxr"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.101"
 license = "Apache-2.0"
 description = "Pure Rust JPEG XR (ITU-T T.832) decoder for Zeiss CZI tiles. Rust port of dobbo-ca/jpegxr-go."
 publish = false
