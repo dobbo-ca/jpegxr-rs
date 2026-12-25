@@ -27,7 +27,7 @@ jobs:
         include:
           - { scope: test, target: warm, runner: ubuntu-24.04 }
           - { scope: arm64, target: toolchain, runner: ubuntu-24.04-arm }
-          - { scope: parity, target: go-run, runner: ubuntu-24.04 }
+          - { scope: parity, target: warm-parity, runner: ubuntu-24.04 }
           - { scope: parity-arm64, target: go-sub, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60

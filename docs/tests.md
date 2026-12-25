@@ -5,8 +5,8 @@ Status: the whole library (container, codestream, every colour format and bit de
 decodes, interleaved alpha, tiles, the CZI public API), with the Go tests ported, AVX2 and NEON
 tiers for four kernels, the Go parity harness, fuzz targets and a benchmark. CI runs `fmt`,
 `clippy` (x86_64 and aarch64) and the tests (also with `JPEGXR_SIMD=scalar`), and an aarch64
-release build (`test` job); the `arm64` job runs the tests on a native arm64 runner; the `parity` and
-`parity-arm64` jobs diff the decoder's output with jpegxr-go's (see [parity.md](parity.md)).
+release build (`test` job); the `arm64` job runs the tests on a native arm64 runner; the `parity`,
+`parity-limits` and `parity-arm64` jobs diff the decoder's output with jpegxr-go's (see [parity.md](parity.md)).
 
 `tests/jpegxr.rs` ports the public-API tests: `TestSynth` (21 synthetic streams against libCZI
 hashes), `TestDecodeConfig`, `TestPinned` (every tests/data stream against `tests/data/pinned.txt`,

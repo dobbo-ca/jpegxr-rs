@@ -69,14 +69,35 @@ jobs:
         with:
           context: .
           file: .github/ci/Dockerfile
-          target: parity
+          target: parity-core
           push: false
           outputs: type=cacheonly
           # ci-cache.yml saves the toolchain stage in the test scope.
           cache-from: |
             type=gha,scope=jpegxr-rs-parity
             type=gha,scope=jpegxr-rs-test
-          cache-to: ${{ !inputs.ref && 'type=gha,mode=max,scope=jpegxr-rs-parity' || '' }}
+          # No cache-to: this target lacks the go-limits stage, so an export from here would drop it from
+          # the scope. ci-cache.yml saves it.
+
+  # The rest of the Go parity: the small memory limits and the dev profile run.
+  parity-limits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: ./.github/actions/buildx
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: .github/ci/Dockerfile
+          target: parity-limits
+          push: false
+          outputs: type=cacheonly
+          # No cache of its own: ci-cache.yml saves its Go stage in the parity scope.
+          cache-from: |
+            type=gha,scope=jpegxr-rs-parity
+            type=gha,scope=jpegxr-rs-test
 
   # The oracle example run on a native arm64 runner, on a subset of the parity inputs and diffed
   # with Go.
