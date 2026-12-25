@@ -1,7 +1,8 @@
-//! SIMD tiers of the data-parallel kernels: the four the Go library wrote in assembly (the 4x4 IDCT
-//! stage 1, the post filter, the BGR8 and Gray16 output loops) and the Gray8 and Bgr48 loops, each
-//! written once on fixed-width lanes (`V`) and compiled twice, under `#[target_feature(enable = "avx2")]`
-//! on x86_64 and `neon` on aarch64, so LLVM emits that tier's vector instructions. The scalar
+//! SIMD tiers of the data-parallel kernels: the four the Go library wrote in assembly (the 4x4
+//! IDCT stage 1, the post filter, the BGR8 and Gray16 output loops) and the Gray8 and Bgr48 loops,
+//! each written once on fixed-width lanes (`V`) and compiled twice, under
+//! `#[target_feature(enable = "avx2")]` on x86_64 and `neon` on aarch64, so LLVM emits that
+//! tier's vector instructions. The scalar
 //! code in `transform.rs` and `output.rs` is the reference; every lane op wraps like it does, so
 //! the tiers are bit-exact. The two entropy kernels (`flexbits`, `highpass`) are bit-serial and
 //! stay scalar: see the README.
