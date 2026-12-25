@@ -54,29 +54,45 @@ pub(super) fn tier() -> Tier {
 struct V<const L: usize>([i32; L]);
 
 impl<const L: usize> V<L> {
+    // Plain loops, not `array::map` or `from_fn`: those are not always inlined into the
+    // target_feature kernels, which then run them as baseline function calls.
+    #[inline(always)]
+    fn map(mut self, f: impl Fn(i32) -> i32) -> Self {
+        for x in &mut self.0 {
+            *x = f(*x);
+        }
+        self
+    }
+    #[inline(always)]
+    fn zip(mut self, o: Self, f: impl Fn(i32, i32) -> i32) -> Self {
+        for (x, y) in self.0.iter_mut().zip(o.0) {
+            *x = f(*x, y);
+        }
+        self
+    }
     #[inline(always)]
     fn splat(x: i32) -> Self {
         V([x; L])
     }
     #[inline(always)]
     fn sar(self, n: u32) -> Self {
-        V(self.0.map(|x| x >> n))
+        self.map(|x| x >> n)
     }
     #[inline(always)]
     fn shl(self, n: u32) -> Self {
-        V(self.0.map(|x| x.wrapping_shl(n)))
+        self.map(|x| x.wrapping_shl(n))
     }
     #[inline(always)]
     fn mul(self, k: i32) -> Self {
-        V(self.0.map(|x| x.wrapping_mul(k)))
+        self.map(|x| x.wrapping_mul(k))
     }
     #[inline(always)]
     fn add_k(self, k: i32) -> Self {
-        V(self.0.map(|x| x.wrapping_add(k)))
+        self.map(|x| x.wrapping_add(k))
     }
     #[inline(always)]
     fn clamp(self, lo: i32, hi: i32) -> Self {
-        V(self.0.map(|x| x.clamp(lo, hi)))
+        self.map(|x| x.clamp(lo, hi))
     }
     /// `(3x + k) >> s`.
     #[inline(always)]
@@ -89,7 +105,7 @@ impl<const L: usize> Add for V<L> {
     type Output = Self;
     #[inline(always)]
     fn add(self, o: Self) -> Self {
-        V(std::array::from_fn(|i| self.0[i].wrapping_add(o.0[i])))
+        self.zip(o, i32::wrapping_add)
     }
 }
 
@@ -97,7 +113,7 @@ impl<const L: usize> Sub for V<L> {
     type Output = Self;
     #[inline(always)]
     fn sub(self, o: Self) -> Self {
-        V(std::array::from_fn(|i| self.0[i].wrapping_sub(o.0[i])))
+        self.zip(o, i32::wrapping_sub)
     }
 }
 
@@ -105,7 +121,7 @@ impl<const L: usize> Neg for V<L> {
     type Output = Self;
     #[inline(always)]
     fn neg(self) -> Self {
-        V(self.0.map(|x| x.wrapping_neg()))
+        self.map(|x| x.wrapping_neg())
     }
 }
 
@@ -241,7 +257,14 @@ fn post_lanes(p: &mut [i32], (ia, ib, ic, id): (usize, usize, usize, usize)) {
 /// The macroblock row's Y values of 16 pixels, in pixel order.
 #[inline(always)]
 fn gather(y: &[i32], base: usize) -> V<16> {
-    V(std::array::from_fn(|c| y[base + GRP_OFF[c]]))
+    // One range check and a plain loop: `std::array::from_fn` is not inlined into the
+    // target_feature callers, which then made a baseline call for every lane.
+    let w = &y[base..base + GRP_OFF[15] + 2];
+    let mut v = [0; 16];
+    for c in 0..16 {
+        v[c] = w[GRP_OFF[c]];
+    }
+    V(v)
 }
 
 #[inline(always)]
