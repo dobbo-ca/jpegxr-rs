@@ -57,10 +57,15 @@ pub(super) fn tier() -> Tier {
 struct V<const L: usize>([i32; L]);
 
 impl<const L: usize> V<L> {
-    // Plain loops, not `array::map` or `from_fn`: those are not always inlined into the
-    // target_feature kernels, which then run them as baseline function calls.
+    // Two forms of `map` and `zip`, chosen at compile time. The 16-lane output kernels need plain
+    // loops: `array::map` and `from_fn` are not always inlined into the target_feature kernels,
+    // which then run them as baseline function calls. The 8-lane IDCT needs `map` and `from_fn`:
+    // with the loops the AVX2 kernel is about 24% slower.
     #[inline(always)]
     fn map(mut self, f: impl Fn(i32) -> i32) -> Self {
+        if L == 8 {
+            return V(self.0.map(f));
+        }
         for x in &mut self.0 {
             *x = f(*x);
         }
@@ -68,6 +73,9 @@ impl<const L: usize> V<L> {
     }
     #[inline(always)]
     fn zip(mut self, o: Self, f: impl Fn(i32, i32) -> i32) -> Self {
+        if L == 8 {
+            return V(std::array::from_fn(|i| f(self.0[i], o.0[i])));
+        }
         for (x, y) in self.0.iter_mut().zip(o.0) {
             *x = f(*x, y);
         }
