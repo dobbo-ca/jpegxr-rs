@@ -34,7 +34,8 @@ pub struct Limits {
     /// decoding on one thread, transform and output on the calling thread), so it never uses
     /// more than 2. It uses threads only when the image is big enough to pay for them and when
     /// their buffers fit in `max_alloc`; otherwise it runs on fewer, so the output and any error
-    /// are the same for every value. No error is returned for this field.
+    /// are the same for every value. A call made from a rayon worker thread runs serially. No
+    /// error is returned for this field.
     pub max_threads: usize,
 }
 

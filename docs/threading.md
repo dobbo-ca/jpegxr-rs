@@ -18,6 +18,9 @@
   costs a call its result, but a call returns only after a pool thread has picked up its queued
   worker job (which then exits at once if the caller already did the rows): with every pool thread
   busy on other calls, a call waits until one frees up.
+- **A call from a rayon worker thread** (of any pool, for example inside `par_iter`) runs serially:
+  a worker that waits on the pipeline would run its own pool's next jobs inside the call, which
+  overflowed the stack, or deadlocked a shared `Decoder::reusing`.
 - **Only the two-stage pipeline uses threads**, so `max_threads` above 2 gains nothing, and
   `decode_into` for one tile gains at most about what the entropy stage costs. Many tiles
   decode best in parallel by the caller, one `Decoder` and `max_threads = 1` each.

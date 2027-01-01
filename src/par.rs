@@ -32,6 +32,9 @@ const THREAD_STACK: usize = 1 << 20;
 /// thread has picked up its queued worker job (rayon's scope waits for every job it spawned),
 /// and that job exits at once if the caller already did the rows. With every pool thread busy
 /// on other calls, a call waits until one of them frees up.
+///
+/// A decode called from a rayon worker thread (of any pool, for example inside `par_iter`) runs
+/// serially on that thread and uses no pool.
 #[derive(Clone, Debug)]
 pub struct ThreadPool(Arc<rayon::ThreadPool>);
 
@@ -142,7 +145,10 @@ impl<'a> Ctx<'a> {
 pub(crate) fn stage<'a>(cx: &Ctx<'a>) -> Option<&'a ThreadPool> {
     // Two stages, so never more than two workers.
     // ponytail: the pipeline has two stages; a third (output) stage needs a copy of each row.
-    if cx.threads.min(2) < 2 {
+    // A rayon worker that waits on a scope runs other jobs of its own pool meanwhile: the caller's
+    // next tile would decode inside this one, without bound (stack overflow), and a job that needs
+    // the same decoder would deadlock it. Such a caller has its own parallelism: run serially.
+    if cx.threads.min(2) < 2 || rayon::current_thread_index().is_some() {
         return None;
     }
     let pool = match cx.pool {
