@@ -84,7 +84,7 @@ pub use par::{Probe, ThreadPool, shared_pool_started};
 use codec::{BD8, BD16, CF_RGB, N_COMPONENT, Y_ONLY};
 use par::{Ctx, OnRows};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Mutex;
+use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(test)]
@@ -620,7 +620,9 @@ pub struct Decoder<'a> {
     limits: Limits,
     pool: Option<&'a ThreadPool>,
     /// The caller's scratch; none for a decoder that makes its own buffers per call.
-    scratch: Option<Mutex<&'a mut Scratch>>,
+    /// Only ever write-locked. Not a `Mutex`: std's allocates on its first lock on macOS, and a
+    /// warm decode makes no allocator call.
+    scratch: Option<RwLock<&'a mut Scratch>>,
 }
 
 impl Drop for Decoder<'_> {
@@ -709,14 +711,14 @@ impl<'a> Decoder<'a> {
             hdr,
             limits: *limits,
             pool,
-            scratch: scratch.map(Mutex::new),
+            scratch: scratch.map(RwLock::new),
         })
     }
 
     /// Runs `f` on the caller's scratch (one call at a time), or on an empty one.
     fn with_scratch<R>(&self, f: impl FnOnce(&mut codec::Scratch) -> R) -> R {
         match &self.scratch {
-            Some(m) => f(&mut m.lock().unwrap_or_else(|e| e.into_inner()).codec),
+            Some(m) => f(&mut m.write().unwrap_or_else(|e| e.into_inner()).codec),
             None => f(&mut codec::Scratch::default()),
         }
     }

@@ -49,7 +49,8 @@ for path in ["a.jxr", "b.jxr"] {
   before usually needs none; a larger one allocates what grows.
 - With threads, a small bounded number of allocations remains, the same for any image size: the
   rayon job that starts the pipeline's worker, its injector block (one in 63 jobs) and the list of
-  finished rows in `par.rs`. The test allows five.
+  finished rows in `par.rs`. The test allows five (eleven on macOS, where std's `Mutex` also
+  allocates on its first lock).
 - The result does not depend on the history of the scratch. Every buffer is cleared and refilled
   as a new one at the start of each decode, so the sizes, formats, tiling, errors and cancels of
   earlier decodes change nothing: a decode is byte for byte what a fresh `Decoder::new` gives,

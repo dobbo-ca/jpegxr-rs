@@ -1558,8 +1558,13 @@ fn decode_charged(
     // The pipeline: worth it for this many macroblocks, a pool with a worker for it, and the
     // ring and copies within `max_alloc` (a thread count never causes an error that one thread
     // would not give).
-    if cx.uncapped
-        || (sc.cmb_width >= PIPE_MIN_MB_COLS && sc.cmb_width * sc.cmb_height >= PIPE_MIN_MBS)
+    // A first tile row of 0 macroblocks puts a hard tile edge at column 0 (jxrlib compares columns
+    // with the tile rows), and the overlap filter then reaches into the other row buffer, which
+    // the pipeline has already filled: such a stream runs serially.
+    let crosses = sc.wmiscp.b_use_hard_tile_boundaries && sc.wmiscp.ui_tile_y.get(1) == Some(&0);
+    if !crosses
+        && (cx.uncapped
+            || (sc.cmb_width >= PIPE_MIN_MB_COLS && sc.cmb_width * sc.cmb_height >= PIPE_MIN_MBS))
     {
         if let Some(pool) = par::stage(cx)
             && let Some(held) = led.hold(sc.pipe_bytes())

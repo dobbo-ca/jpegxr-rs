@@ -46,8 +46,9 @@ static A: Counting = Counting;
 /// with the image. In `par::pipe`: the list of finished rows (`Ring::done`, one allocation for up
 /// to three rows). In rayon: the box of the job that `in_place_scope` spawns for the worker, and
 /// the injector's block, which it adds once in 63 jobs (at most one here). That is 3; 2 more are
-/// margin for a rayon version that adds one.
-const THREADED_MAX: u64 = 5;
+/// margin for a rayon version that adds one. On macOS, std's `Mutex` also allocates on its first
+/// lock, and `par::pipe` makes its own per call: up to 9 calls seen there in 600 runs.
+const THREADED_MAX: u64 = if cfg!(target_os = "macos") { 11 } else { 5 };
 
 fn stride(w: usize, f: Format) -> usize {
     match f {
