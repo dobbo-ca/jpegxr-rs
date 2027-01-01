@@ -200,3 +200,82 @@ fn no_row_runs_after_a_failed_one() {
         }
     }
 }
+
+/// 256 x 256 Gray8, spatial order, hard tiles (subversion 9), overlap 2, two tile rows; the first
+/// is `first_row` macroblocks high.
+fn hard_tiles(first_row: u32) -> Vec<u8> {
+    fn bits(fields: &[(u32, usize)]) -> Vec<u8> {
+        let s: String = fields.iter().map(|&(v, n)| format!("{v:0n$b}")).collect();
+        s.as_bytes()
+            .chunks(8)
+            .map(|c| {
+                c.iter()
+                    .enumerate()
+                    .fold(0, |a, (i, b)| a | (b - b'0') << (7 - i))
+            })
+            .collect()
+    }
+    let mut f =
+        b"II\xbc\x01\x20\0\0\0\x24\xc3\xdd\x6f\x03\x4e\xfe\x4b\xb1\x85\x3d\x77\x76\x8d\xc9\x08"
+            .to_vec();
+    f.extend([0, 0, 0, 0, 0, 0, 0, 0, 2, 0]);
+    f.extend([
+        1, 0xbc, 1, 0, 16, 0, 0, 0, 8, 0, 0, 0, 0xc0, 0xbc, 4, 0, 1, 0, 0, 0, 58, 0, 0, 0,
+    ]);
+    f.extend(b"WMPHOTO\0");
+    // version 1, subversion 9, tiling, spatial, index table, overlap 2; short header, Y_ONLY,
+    // BD8, 256 x 256; 1 tile column, 2 tile rows, the first tile row's height
+    f.extend(bits(&[
+        (1, 4),
+        (9, 4),
+        (1, 1),
+        (0, 1),
+        (0, 3),
+        (1, 1),
+        (2, 2),
+        (1, 1),
+        (0, 7),
+        (0, 4),
+        (1, 4),
+        (255, 16),
+        (255, 16),
+        (0, 12),
+        (1, 12),
+        (first_row, 8),
+    ]));
+    // plane: Y_ONLY, no high-pass, DC quantizer 40, low-pass the same
+    f.extend(bits(&[
+        (0, 3),
+        (0, 1),
+        (2, 4),
+        (1, 1),
+        (40, 8),
+        (1, 1),
+        (0, 6),
+    ]));
+    f.extend([0, 1, 0, 0, 0, 0, 0, 0]); // index table (both tiles at 0), header size
+    f.extend([0, 0, 1, 0]); // packet header
+    let mut x = 2447u32;
+    f.extend((0..4000).map(|_| {
+        x = x.wrapping_mul(1103515245).wrapping_add(12345);
+        ((x >> 16) & (x >> 23)) as u8
+    }));
+    f
+}
+
+/// A first tile row of 0 macroblocks puts a hard tile edge at column 0, where the overlap filter
+/// reaches into the other row buffer: the pipeline must not have filled it.
+#[test]
+fn hard_tiles_with_an_empty_first_row_agree() {
+    for first_row in [3, 0] {
+        let data = hard_tiles(first_row);
+        let want = image(&data, None, 1).0;
+        assert!(want.is_ok(), "first row {first_row}: {:?}", want.err());
+        for t in THREADS {
+            assert!(
+                image(&data, None, t).0 == want,
+                "first row {first_row}: {t} threads give another image"
+            );
+        }
+    }
+}

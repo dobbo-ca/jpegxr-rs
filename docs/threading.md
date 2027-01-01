@@ -6,7 +6,8 @@
   macroblock columns and 256 macroblocks (256 x 256 pixels) and the pipeline's three row buffers
   fit in `max_alloc`; otherwise the decode runs serially. The output and the error (and the
   partial output of a failed `decode_into`) are byte-identical for every thread count, so a thread
-  count never causes an error that `max_threads = 1` would not.
+  count never causes an error that `max_threads = 1` would not. A hard-tile stream whose first tile
+  row is 0 macroblocks high runs serially.
 - **Pools.** A call without a caller's pool uses a lazy shared pool inside the crate: created on
   the first call that uses threads, never more than `available_parallelism` threads, no other
   state. `Decoder::with_pool(data, &limits, &pool)` runs on the caller's `ThreadPool` instead, and
